@@ -50,6 +50,10 @@ def main(args, ):
     size = torch.tensor([[args.input_size, args.input_size]])
     _ = model(data, size)
 
+    if args.check:
+        with torch.no_grad():
+            torch_outputs = model(data, size)
+
     dynamic_axes = {
         'images': {0: 'N', },
         'orig_target_sizes': {0: 'N'}
@@ -72,6 +76,31 @@ def main(args, ):
         onnx_model = onnx.load(args.output_file)
         onnx.checker.check_model(onnx_model)
         print('Check export onnx model done...')
+
+        import onnxruntime as ort
+        import numpy as np
+
+        sess_options = ort.SessionOptions()
+        sess_options.intra_op_num_threads = 1
+        sess_options.inter_op_num_threads = 1
+        sess = ort.InferenceSession(args.output_file, sess_options=sess_options, providers=['CPUExecutionProvider'])
+        ort_outputs = sess.run(
+            None,
+            {'images': data.numpy(), 'orig_target_sizes': size.numpy()},
+        )
+
+        all_close = True
+        for name, torch_out, ort_out in zip(['labels', 'boxes', 'scores'], torch_outputs, ort_outputs):
+            torch_out = torch_out.cpu().numpy()
+            max_diff = np.abs(torch_out.astype(np.float64) - ort_out.astype(np.float64)).max()
+            close = np.allclose(torch_out, ort_out, rtol=1e-03, atol=1e-05)
+            all_close &= close
+            print(f'[{name}] max_diff={max_diff:.6f}, allclose={close}')
+
+        if all_close:
+            print('PyTorch and ONNX Runtime outputs match.')
+        else:
+            raise RuntimeError('PyTorch and ONNX Runtime outputs do not match, check the export.')
 
     if args.simplify:
         import onnx 
