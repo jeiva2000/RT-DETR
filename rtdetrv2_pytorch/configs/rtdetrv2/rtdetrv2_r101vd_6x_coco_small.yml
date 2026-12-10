@@ -1,0 +1,38 @@
+__include__: [
+  './rtdetrv2_r101vd_6x_coco.yml',
+]
+
+output_dir: ./output/rtdetrv2_r101vd_6x_coco_small
+
+# Más resolución: los objetos pequeños ocupan más píxeles / celdas del feature map.
+# Sin coste de parámetros, pero más lento y más memoria (reduce total_batch_size si hay OOM).
+eval_spatial_size: [800, 800]
+
+train_dataloader:
+  dataset:
+    transforms:
+      ops:
+        - {type: RandomPhotometricDistort, p: 0.5}
+        - {type: RandomZoomOut, fill: 0, side_range: [1.0, 1.5]}  # por defecto [1, 4]: encoge demasiado los objetos
+        - {type: RandomIoUCrop, p: 0.8}
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: RandomHorizontalFlip}
+        - {type: Resize, size: [800, 800], }
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: ConvertPILImage, dtype: 'float32', scale: True}
+        - {type: ConvertBoxes, fmt: 'cxcywh', normalize: True}
+  collate_fn:
+    # 576-992 en pasos de 32 (15 tamaños distintos); 800 repetido para que sea el más frecuente
+    scales: [576, 608, 640, 672, 704, 736, 768, 800, 800, 800, 832, 864, 896, 928, 960, 992]
+  total_batch_size: 8
+
+val_dataloader:
+  dataset:
+    transforms:
+      ops:
+        - {type: Resize, size: [800, 800]}
+        - {type: ConvertPILImage, dtype: 'float32', scale: True}
+
+RTDETRCriterionv2:
+  small_obj_weight: 2.0     # multiplicador de loss_bbox / loss_giou para GT con área normalizada < small_obj_area
+  small_obj_area: 0.0025    # (32/640)^2 = umbral "small" de COCO; el área es relativa a la imagen, no depende de la resolución

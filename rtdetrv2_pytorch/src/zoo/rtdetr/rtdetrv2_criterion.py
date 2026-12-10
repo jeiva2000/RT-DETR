@@ -32,7 +32,9 @@ class RTDETRCriterionv2(nn.Module):
         gamma=2.0, 
         num_classes=80, 
         boxes_weight_format=None,
-        share_matched_indices=False):
+        share_matched_indices=False,
+        small_obj_weight=1.0,
+        small_obj_area=0.0025):
         """Create the criterion.
         Parameters:
             matcher: module able to compute a matching between targets and proposals
@@ -49,6 +51,10 @@ class RTDETRCriterionv2(nn.Module):
         self.losses = losses 
         self.boxes_weight_format = boxes_weight_format
         self.share_matched_indices = share_matched_indices
+        # Box-loss multiplier for GT boxes with normalized area (w*h) < small_obj_area.
+        # 0.0025 = (32/640)^2, the COCO "small" threshold at 640x640. 1.0 disables it.
+        self.small_obj_weight = small_obj_weight
+        self.small_obj_area = small_obj_area
         self.alpha = alpha
         self.gamma = gamma
 
@@ -105,13 +111,17 @@ class RTDETRCriterionv2(nn.Module):
         src_boxes = outputs['pred_boxes'][idx]
         target_boxes = torch.cat([t['boxes'][i] for t, (_, i) in zip(targets, indices)], dim=0)
 
+        small = (target_boxes[:, 2] * target_boxes[:, 3] < self.small_obj_area)
+        size_weight = 1 + (self.small_obj_weight - 1) * small.to(src_boxes.dtype)
+
         losses = {}
-        loss_bbox = F.l1_loss(src_boxes, target_boxes, reduction='none')
+        loss_bbox = F.l1_loss(src_boxes, target_boxes, reduction='none') * size_weight[:, None]
         losses['loss_bbox'] = loss_bbox.sum() / num_boxes
 
         loss_giou = 1 - torch.diag(generalized_box_iou(\
             box_cxcywh_to_xyxy(src_boxes), box_cxcywh_to_xyxy(target_boxes)))
         loss_giou = loss_giou if boxes_weight is None else loss_giou * boxes_weight
+        loss_giou = loss_giou * size_weight
         losses['loss_giou'] = loss_giou.sum() / num_boxes
         return losses
 
