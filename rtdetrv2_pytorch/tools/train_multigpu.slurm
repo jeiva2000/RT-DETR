@@ -65,7 +65,7 @@ python -c "import torch; print('torch:', torch.__version__, '| cuda:', torch.ver
 echo "================"
 
 # --- Config de entrenamiento ---
-CONFIG=configs/rtdetrv2/rtdetrv2_r101vd_6x_coco.yml
+CONFIG=configs/rtdetrv2/rtdetrv2_r101vd_6x_coco_small.yml
 CHECKPOINT=checkpoints/rtdetrv2_r101vd_6x_coco_from_paddle.pth
 NPROC_PER_NODE=${SLURM_GPUS_ON_NODE:-1}
 MASTER_PORT=$((10000 + RANDOM % 20000))
